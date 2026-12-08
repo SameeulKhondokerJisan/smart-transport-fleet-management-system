@@ -1,5 +1,7 @@
 # Smart Transport & Fleet Management System
 
+[![CI](https://github.com/SameeulKhondokerJisan/smart-transport-fleet-management-system/actions/workflows/ci.yml/badge.svg)](https://github.com/SameeulKhondokerJisan/smart-transport-fleet-management-system/actions/workflows/ci.yml)
+
 ## Overview
 The Smart Transport & Fleet Management System is a console-based transportation management application written in C. The system simulates fleet operations including vehicle management, driver records, trip tracking, and transportation cost analytics.
 
@@ -61,16 +63,19 @@ All system operations are logged including:
 | trips.dat | Trip transaction records |
 | transport_logs.txt | System activity logs |
 
-## Build and Run
+## Build and run
 
-Needs a C compiler (gcc or clang).
+Needs a C compiler (gcc or clang) and make.
 
 ```bash
-gcc transport_management_system.c -o transport_management_system -lm
+make            # builds ./transport_management_system with -std=c11 -Wall -Wextra -Wpedantic
 ./transport_management_system
+make test       # smoke test: wrong password, invalid menu input, normal exit
 ```
 
-On macOS, `-lm` is optional. The program creates its `.dat` data files and log file on first run.
+Without make: `gcc -std=c11 -O2 transport_management_system.c -o transport_management_system -lm`. The program creates its `.dat` data files and its log file on first run.
+
+Every entry is read as a whole line and checked, so typing a letter where a number is expected asks again instead of looping forever. GitHub Actions builds the program with gcc and clang, with warnings treated as errors, and runs the smoke test on every push and pull request.
 
 ## Project Report
 
@@ -82,6 +87,8 @@ Created automatically on first run.
 
 Username: admin  
 Password: admin123
+
+The password is stored as a djb2 hash, which is fine for a classroom exercise but not for real accounts; change the default password before using the program with real data.
 
 ## Program Menu
 
