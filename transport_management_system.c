@@ -1,8 +1,82 @@
 #include <stdio.h>
+#include <limits.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <math.h>
+
+
+/* ===================== INPUT HELPERS ===================== */
+/* Every read takes one whole line, so a wrong entry cannot leave text behind for the next prompt.
+   A line longer than the field is refused and asked for again, never cut short and saved.
+   Windows line endings (\r\n) are accepted. At the end of input (Ctrl+D, or a closed pipe)
+   the program exits instead of looping. */
+
+static void read_line(char *buf, size_t size) {
+    for (;;) {
+        if (!fgets(buf, (int)size, stdin)) {
+            printf("\n");
+            exit(EXIT_SUCCESS);
+        }
+        size_t len = strcspn(buf, "\n");
+        int too_long = 0;
+        if (buf[len] == '\n') {
+            buf[len] = '\0';
+        } else {
+            /* The buffer filled up: the line fits only if its end comes next. */
+            int c = getchar();
+            if (c == '\r') {
+                c = getchar();
+            }
+            if (c != '\n' && c != EOF) {
+                too_long = 1;
+                while ((c = getchar()) != '\n' && c != EOF) {
+                }
+            }
+        }
+        len = strlen(buf);
+        if (len > 0 && buf[len - 1] == '\r') {
+            buf[len - 1] = '\0';
+        }
+        if (!too_long) {
+            return;
+        }
+        printf("Too long (at most %lu characters). Try again: ", (unsigned long)(size - 1));
+    }
+}
+
+static void read_int(int *out) {
+    char buf[64];
+    for (;;) {
+        char *end;
+        read_line(buf, sizeof(buf));
+        errno = 0;
+        long v = strtol(buf, &end, 10);
+        while (*end == ' ' || *end == '\t') end++;
+        if (end != buf && *end == '\0' && errno == 0 && v >= INT_MIN && v <= INT_MAX) {
+            *out = (int)v;
+            return;
+        }
+        printf("Please enter a whole number: ");
+    }
+}
+
+static void read_float(float *out) {
+    char buf[64];
+    for (;;) {
+        char *end;
+        read_line(buf, sizeof(buf));
+        errno = 0;
+        float v = strtof(buf, &end);
+        while (*end == ' ' || *end == '\t') end++;
+        if (end != buf && *end == '\0' && errno == 0) {
+            *out = v;
+            return;
+        }
+        printf("Please enter a number: ");
+    }
+}
 
 /* =========================================================
    SMART TRANSPORT & FLEET MANAGEMENT SYSTEM
@@ -60,25 +134,33 @@ void logActivity(const char *msg) {
 
 /* ===================== AUTH ===================== */
 
-void initializeAdmin() {
+void initializeAdmin(void) {
     FILE *fp = fopen("transport_users.dat", "rb");
     if (fp) { fclose(fp); return; }
 
     fp = fopen("transport_users.dat", "wb");
+
+    if (!fp) {
+
+        perror("Cannot create transport_users.dat");
+
+        exit(EXIT_FAILURE);
+
+    }
     User admin = {1, "admin", hashPassword("admin123")};
     fwrite(&admin, sizeof(User), 1, fp);
     fclose(fp);
 }
 
-int login() {
+int login(void) {
     char username[30], password[30];
     unsigned long hash;
     User u;
 
     printf("Username: ");
-    scanf("%s", username);
+    read_line(username, sizeof(username));
     printf("Password: ");
-    scanf("%s", password);
+    read_line(password, sizeof(password));
 
     hash = hashPassword(password);
 
@@ -100,16 +182,16 @@ int login() {
 
 /* ===================== VEHICLE ===================== */
 
-void addVehicle() {
+void addVehicle(void) {
     FILE *fp = fopen("vehicles.dat", "ab");
     if (!fp) return;
 
     Vehicle v;
-    printf("Vehicle ID: "); scanf("%d", &v.vehicle_id);
-    printf("Model: "); scanf(" %[^\n]", v.model);
-    printf("Capacity: "); scanf("%d", &v.capacity);
-    printf("Fuel Efficiency (km per liter): "); scanf("%f", &v.fuel_efficiency);
-    printf("Maintenance Cost: "); scanf("%f", &v.maintenance_cost);
+    printf("Vehicle ID: "); read_int(&v.vehicle_id);
+    printf("Model: "); read_line(v.model, sizeof(v.model));
+    printf("Capacity: "); read_int(&v.capacity);
+    printf("Fuel Efficiency (km per liter): "); read_float(&v.fuel_efficiency);
+    printf("Maintenance Cost: "); read_float(&v.maintenance_cost);
 
     fwrite(&v, sizeof(Vehicle), 1, fp);
     fclose(fp);
@@ -118,15 +200,15 @@ void addVehicle() {
 
 /* ===================== DRIVER ===================== */
 
-void addDriver() {
+void addDriver(void) {
     FILE *fp = fopen("drivers.dat", "ab");
     if (!fp) return;
 
     Driver d;
-    printf("Driver ID: "); scanf("%d", &d.driver_id);
-    printf("Name: "); scanf(" %[^\n]", d.name);
-    printf("License No: "); scanf("%s", d.license_no);
-    printf("Rating (0-5): "); scanf("%f", &d.rating);
+    printf("Driver ID: "); read_int(&d.driver_id);
+    printf("Name: "); read_line(d.name, sizeof(d.name));
+    printf("License No: "); read_line(d.license_no, sizeof(d.license_no));
+    printf("Rating (0-5): "); read_float(&d.rating);
 
     fwrite(&d, sizeof(Driver), 1, fp);
     fclose(fp);
@@ -135,19 +217,28 @@ void addDriver() {
 
 /* ===================== TRIP PROCESS ===================== */
 
-void recordTrip() {
+void recordTrip(void) {
     FILE *vfp = fopen("vehicles.dat", "rb");
     FILE *tfp = fopen("trips.dat", "ab");
 
-    if (!vfp || !tfp) return;
+    if (!vfp || !tfp) {
+
+        if (vfp) fclose(vfp);
+        if (tfp) fclose(tfp);
+
+        printf("Could not open the data files.\n");
+
+        return;
+
+    }
 
     int vehicle_id, driver_id;
     float distance;
     Vehicle v;
 
-    printf("Vehicle ID: "); scanf("%d", &vehicle_id);
-    printf("Driver ID: "); scanf("%d", &driver_id);
-    printf("Distance (km): "); scanf("%f", &distance);
+    printf("Vehicle ID: "); read_int(&vehicle_id);
+    printf("Driver ID: "); read_int(&driver_id);
+    printf("Distance (km): "); read_float(&distance);
 
     while (fread(&v, sizeof(Vehicle), 1, vfp)) {
         if (v.vehicle_id == vehicle_id) {
@@ -158,7 +249,7 @@ void recordTrip() {
             t.distance = distance;
             t.fuel_used = distance / v.fuel_efficiency;
             t.trip_cost = t.fuel_used * 100 + v.maintenance_cost;
-            strcpy(t.timestamp, ctime(&(time_t){time(NULL)}));
+            snprintf(t.timestamp, sizeof(t.timestamp), "%s", ctime(&(time_t){time(NULL)}));
 
             fwrite(&t, sizeof(Trip), 1, tfp);
             printf("Trip recorded. Cost: %.2f\n", t.trip_cost);
@@ -173,7 +264,7 @@ void recordTrip() {
 
 /* ===================== ANALYTICS ===================== */
 
-void tripAnalytics() {
+void tripAnalytics(void) {
     FILE *fp = fopen("trips.dat", "rb");
     if (!fp) return;
 
@@ -213,7 +304,7 @@ void tripAnalytics() {
 
 /* ===================== MAIN ===================== */
 
-int main() {
+int main(void) {
     initializeAdmin();
 
     printf("=== TRANSPORT & FLEET SYSTEM ===\n");
@@ -229,7 +320,7 @@ int main() {
         printf("4.Trip Analytics\n");
         printf("5.Exit\n");
         printf("Choice: ");
-        scanf("%d", &choice);
+        read_int(&choice);
 
         switch (choice) {
             case 1: addVehicle(); break;
